@@ -1,0 +1,121 @@
+---
+import '../styles/global.css';
+import LogoRidge from '../assets/logo-ridge.svg';
+import LogoSeal from '../assets/logo-seal.svg';
+
+interface Props {
+  title?: string;
+  description?: string;
+}
+
+const {
+  title = 'San Luis Botanicals',
+  description = 'Dried roots, barks, vines, resins, flowers and teas, inspected and packed by hand in the San Luis Valley of southern Colorado.',
+} = Astro.props;
+
+const contactEmail = '[EMAIL]';
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/">
+        <LogoRidge />
+      </a>
+      <nav aria-label="Main" class="site-nav">
+        <a href="/#stock">Shop</a>
+        <a href="/#order">Order (<span data-cart-count>0</span>)</a>
+      </nav>
+    </header>
+
+    <main>
+      <slot />
+    </main>
+
+    <footer class="site-footer">
+      <div class="footer-inner">
+        <LogoSeal />
+        <p>
+          San Luis Valley, southern Colorado.<br />
+          Write to <a href={`mailto:${contactEmail}`}>{contactEmail}</a>
+        </p>
+      </div>
+    </footer>
+    <script>import '../scripts/cart.ts';</script>
+  </body>
+</html>
+
+<style>
+  .site-header {
+    max-width: var(--page-width);
+    margin: 0 auto;
+    padding: 18px 24px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 32px;
+  }
+  .brand {
+    display: flex;
+    color: var(--juniper);
+    text-decoration: none;
+  }
+  .brand :global(svg) {
+    display: block;
+    width: 224px;
+    height: auto;
+    max-width: 100%;
+  }
+  .site-nav {
+    display: flex;
+    gap: 28px;
+    font-size: 17px;
+    font-weight: 500;
+  }
+  .site-nav a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    color: var(--ink);
+    text-decoration: none;
+  }
+
+  .site-footer {
+    background: var(--night);
+    color: var(--bone);
+  }
+  .footer-inner {
+    max-width: var(--page-width);
+    margin: 0 auto;
+    padding: 56px 24px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 28px 48px;
+  }
+  .footer-inner :global(svg) {
+    display: block;
+    flex: none;
+    width: 176px;
+    height: auto;
+  }
+  .footer-inner p {
+    margin: 0;
+    max-width: 30em;
+    font-size: 17px;
+    line-height: 1.55;
+  }
+  .footer-inner a {
+    color: var(--dry-grass);
+  }
+</style>

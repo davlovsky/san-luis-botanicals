@@ -1,0 +1,175 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { catalog } from '../../data/products';
+
+export function getStaticPaths() {
+  return catalog.flatMap((category) =>
+    category.products.map((product) => ({
+      params: { slug: product.slug },
+      props: { product, part: category.part },
+    })),
+  );
+}
+
+const { product, part } = Astro.props;
+
+const variants = product.variants ?? [
+  { label: '[00 oz]', price: '$00' },
+  { label: '[00 oz]', price: '$00' },
+  { label: '[00 oz]', price: '$00' },
+];
+---
+<Layout title={`${product.name} · San Luis Botanicals`}>
+  <div class="product">
+    <div class="plate" data-picture-slot>
+      Botanical plate, {product.botanical}
+    </div>
+
+    <div class="details">
+      <h1>{product.name}</h1>
+      <p class="botanical">{product.botanical}</p>
+      <p class="description">{product.description ?? '[SHORT DESCRIPTION]'}</p>
+
+      <fieldset>
+        <legend>Weight</legend>
+        <div class="weights">
+          {variants.map((variant, i) => (
+            <label>
+              <input
+                type="radio"
+                name="size"
+                value={i}
+                checked={i === 0}
+                data-label={variant.label}
+                data-price={variant.price}
+              />
+              <span class="weight-label">{variant.label}</span>
+              <span class="weight-price">{variant.price}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <button
+        type="button"
+        class="btn add-to-order"
+        data-add={product.slug}
+        data-name={product.name}
+        data-variant-group="size"
+      >
+        Add to order
+      </button>
+
+      <dl>
+        <div><dt>Part</dt><dd>{part}</dd></div>
+        <div><dt>Origin</dt><dd>{product.origin ?? '[ORIGIN]'}</dd></div>
+        <div><dt>Lot</dt><dd>{product.lot ?? '[000]'}</dd></div>
+      </dl>
+    </div>
+  </div>
+</Layout>
+
+<style>
+  .product {
+    max-width: var(--page-width);
+    margin: 0 auto;
+    padding: 28px 24px 84px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+    gap: 40px 72px;
+    align-items: start;
+  }
+
+  .plate {
+    width: 100%;
+    aspect-ratio: 4 / 5;
+    background: var(--sand);
+    border: 1.5px solid var(--juniper);
+    color: var(--juniper);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 24px;
+    font-size: 17px;
+  }
+
+  h1 {
+    margin: 14px 0 0;
+    font-size: clamp(44px, 5.4vw, 68px);
+    line-height: 1;
+    letter-spacing: -0.02em;
+  }
+  .botanical {
+    margin: 12px 0 0;
+    font-family: var(--font-display);
+    font-style: italic;
+    font-size: 24px;
+    color: var(--muted);
+  }
+  .description {
+    margin: 24px 0;
+    font-size: 18px;
+    line-height: 1.6;
+  }
+
+  fieldset {
+    border: 0;
+    margin: 0;
+    padding: 0;
+  }
+  legend {
+    font-size: 17px;
+    font-weight: 600;
+    padding: 0 0 10px;
+  }
+  .weights {
+    border-top: 2px solid var(--juniper);
+  }
+  .weights label {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 52px;
+    border-bottom: 1px solid var(--rule);
+    font-size: 18px;
+    cursor: pointer;
+  }
+  .weights input {
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    accent-color: var(--adobe);
+  }
+  .weight-label {
+    flex: 1;
+  }
+  .weight-price {
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .add-to-order {
+    width: 100%;
+    margin: 26px 0 36px;
+  }
+
+  dl {
+    margin: 0;
+    border-top: 1px solid var(--rule);
+  }
+  dl div {
+    display: flex;
+    gap: 16px;
+    padding: 11px 0;
+    border-bottom: 1px solid var(--rule);
+    font-size: 17px;
+  }
+  dt {
+    width: 90px;
+    color: var(--muted);
+  }
+  dd {
+    margin: 0;
+  }
+</style>
