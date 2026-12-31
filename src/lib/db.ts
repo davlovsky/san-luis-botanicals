@@ -102,3 +102,6 @@ export async function getProduct(slug: string): Promise<Product | null> {
 
   return toProduct(row, results);
 }
+
+// Show "Only N left" at or below this many.
+export const LOW_STOCK = 5;

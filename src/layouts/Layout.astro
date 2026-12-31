@@ -2,6 +2,7 @@
 import '../styles/global.css';
 import LogoRidge from '../assets/logo-ridge.svg';
 import LogoSeal from '../assets/logo-seal.svg';
+import AgeGate from '../components/AgeGate.astro';
 
 interface Props {
   title?: string;
@@ -24,8 +25,9 @@ const contactEmail = '[EMAIL]';
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  </head>
+  </head>  
   <body>
+    <AgeGate />
     <header class="site-header">
       <a class="brand" href="/">
         <LogoRidge />
@@ -40,13 +42,22 @@ const contactEmail = '[EMAIL]';
       <slot />
     </main>
 
-    <footer class="site-footer">
+        <footer class="site-footer">
       <div class="footer-inner">
         <LogoSeal />
-        <p>
-          San Luis Valley, southern Colorado.<br />
-          Write to <a href={`mailto:${contactEmail}`}>{contactEmail}</a>
-        </p>
+        <div class="footer-text">
+          <p>
+            San Luis Valley, southern Colorado.<br />
+            Write to <a href={`mailto:${contactEmail}`}>{contactEmail}</a>
+          </p>
+          <nav aria-label="Shop information" class="footer-links">
+            <a href="/shipping">Shipping</a>
+            <a href="/returns">Returns</a>
+            <a href="/faq">Questions</a>
+            <a href="/privacy">Privacy</a>
+            <a href="/terms">Terms</a>
+          </nav>
+        </div>
       </div>
     </footer>
     <script>import '../scripts/cart.ts';</script>
@@ -117,5 +128,25 @@ const contactEmail = '[EMAIL]';
   }
   .footer-inner a {
     color: var(--dry-grass);
+  }
+    .footer-text {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .footer-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 22px;
+    font-size: 16px;
+  }
+  .footer-links a {
+    color: var(--bone);
+    text-decoration: none;
+    border-bottom: 1px solid rgba(242, 236, 221, 0.35);
+  }
+  .footer-links a:hover {
+    color: var(--dry-grass);
+    border-bottom-color: var(--dry-grass);
   }
 </style>

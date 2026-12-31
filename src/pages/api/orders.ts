@@ -1,13 +1,12 @@
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
+import { sendOrderEmails } from '../../lib/email';
+import { SHIPPING_METHODS, isShippingMethod, shippingCost, isShippableState } from '../../lib/shipping';
 
 export const prerender = false;
 
 // Shipping prices live here on the server, so the browser can't change them.
-const SHIPPING: Record<string, { label: string; cents: number }> = {
-  ground: { label: 'USPS Ground Advantage', cents: 0 },
-  priority: { label: 'USPS Priority Mail', cents: 0 },
-};
+
 const PAYMENTS = new Set(['zelle']);
 
 interface VariantRow {
@@ -30,7 +29,7 @@ function makeOrderNumber() {
   return 'SLB-' + Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
 }
 
-export const POST: APIRoute = async ({ request }) => {
+export const POST: APIRoute = async ({ request, locals }) => {
   let body: any;
   try {
     body = await request.json();
@@ -43,20 +42,27 @@ export const POST: APIRoute = async ({ request }) => {
   const address1 = clean(body.address1);
   const address2 = clean(body.address2);
   const city = clean(body.city, 100);
-  const state = clean(body.state, 40);
+  const state = clean(body.state, 2).toUpperCase();
   const zip = clean(body.zip, 10);
-  const shipping = SHIPPING[clean(body.shipping, 20)];
+  const method = clean(body.shipping, 20);
+  const shipping = isShippingMethod(method) ? SHIPPING_METHODS[method] : undefined;
   const payment = clean(body.payment, 20);
 
-  if (
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
-    !name || !address1 || !city || !state ||
-    !/^\d{5}(-\d{4})?$/.test(zip)
-  ) {
-    return json({ error: 'Please check the contact and shipping details.' }, 400);
+    const problems: string[] = [];
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) problems.push('email');
+  if (!name) problems.push('name');
+  if (!address1) problems.push('address');
+  if (!city) problems.push('city');
+  if (!state) problems.push('state');
+  if (!/^\d{5}(-\d{4})?$/.test(zip)) problems.push('ZIP code');
+  if (problems.length > 0) {
+    return json({ error: `Please check your ${problems.join(', ')}.` }, 400);
   }
   if (!shipping || !PAYMENTS.has(payment)) {
     return json({ error: 'Please choose a shipping and payment option.' }, 400);
+  }
+  if (!isShippableState(state)) {
+    return json({ error: 'We currently ship only within the lower 48 states.' }, 400);
   }
 
   // Combine the cart into one quantity per variant, and refuse anything odd.
@@ -96,7 +102,8 @@ export const POST: APIRoute = async ({ request }) => {
   }
 
   const subtotal = rows.reduce((sum, r) => sum + r.price_cents * (qtyById.get(r.id) ?? 0), 0);
-  const total = subtotal + shipping.cents;
+  const shippingCents = shippingCost(method as keyof typeof SHIPPING_METHODS, subtotal);
+  const total = subtotal + shippingCents;
 
   // Two tries, in case a freshly made order number happens to exist already.
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -114,7 +121,7 @@ export const POST: APIRoute = async ({ request }) => {
            subtotal_cents, shipping_cents, total_cents)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(orderNumber, email, name, address1, address2, city, state, zip,
-             shipping.label, payment, subtotal, shipping.cents, total),
+             shipping.label, payment, subtotal, shippingCents, total),
       ...rows.map((r) =>
         db.prepare(
           `INSERT INTO order_items (order_id, variant_id, product_name, variant_label,
@@ -125,7 +132,32 @@ export const POST: APIRoute = async ({ request }) => {
     ];
 
     try {
-      await db.batch(statements);
+            await db.batch(statements);
+
+      // Send the emails in the background; the customer doesn't wait for them.
+      const emailJob = sendOrderEmails({
+        orderNumber,
+        email,
+        name,
+        address1,
+        address2,
+        city,
+        state,
+        zip,
+        shippingLabel: shipping.label,
+        items: rows.map((r) => ({
+          name: r.product_name,
+          label: r.label,
+          qty: qtyById.get(r.id) ?? 0,
+          unitCents: r.price_cents,
+        })),
+        subtotalCents: subtotal,
+        shippingCents: shippingCents,
+        totalCents: total,
+        adminUrl: `${new URL(request.url).origin}/admin/orders/${orderNumber}`,
+      }).catch((err) => console.error('Order emails failed:', err));
+      locals.cfContext?.waitUntil(emailJob);
+
       return json({ orderNumber, totalCents: total });
     } catch (err) {
       const message = String(err);

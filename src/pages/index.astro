@@ -2,7 +2,7 @@
 export const prerender = false;
 
 import Layout from '../layouts/Layout.astro';
-import { getCatalog, money } from '../lib/db';
+import { getCatalog, money, LOW_STOCK } from '../lib/db';
 
 const catalog = await getCatalog();
 ---
@@ -41,7 +41,10 @@ const catalog = await getCatalog();
                 <li>
                   <div class="item">
                     <a class="item-name" href={`/products/${product.slug}`}>{product.name}</a>
-                    <div class="item-botanical">{product.botanical}</div>
+                                        <div class="item-botanical">{product.botanical}</div>
+                    {first && first.stockQty > 0 && first.stockQty <= LOW_STOCK && (
+                      <div class="item-low">Only {first.stockQty} left</div>
+                    )}
                   </div>
                   <div class="item-price">{first ? money(first.priceCents) : '—'}</div>
                   <button
@@ -51,6 +54,7 @@ const catalog = await getCatalog();
                     data-name={product.name}
                     data-variant={first?.label ?? ''}
                     data-variant-id={first?.id}
+                    data-stock={first?.stockQty ?? 0}
                     data-price={first ? money(first.priceCents) : ''}
                     aria-label={`Add ${product.name}`}
                     disabled={!available}
@@ -217,5 +221,10 @@ const catalog = await getCatalog();
     gap: 4px 24px;
     font-size: 18px;
     line-height: 1.5;
+  }
+    .item-low {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--adobe);
   }
 </style>

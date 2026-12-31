@@ -1,10 +1,13 @@
 ---
 import Layout from '../layouts/Layout.astro';
+import { SHIPPING_METHODS, STATES, FREE_SHIPPING_CENTS } from '../lib/shipping';
+
+const freeThreshold = `$${(FREE_SHIPPING_CENTS / 100).toFixed(0)}`;
 ---
 <Layout title="Check out · San Luis Botanicals">
   <div class="checkout">
     <h1 data-checkout-heading>Check out</h1>
-
+    <div class="checkout-notice" data-checkout-notice role="status" hidden></div>
     <p class="empty" data-checkout-empty hidden>
       Your order is empty. <a href="/#stock">Back to the stock</a>.
     </p>
@@ -33,14 +36,17 @@ import Layout from '../layouts/Layout.astro';
             <span>Apartment, suite, etc. <span class="optional">(optional)</span></span>
             <input type="text" name="address2" autocomplete="address-line2" />
           </label>
-          <div class="row">
+                    <div class="row">
             <label class="field">
               <span>City</span>
               <input type="text" name="city" autocomplete="address-level2" required />
             </label>
             <label class="field">
               <span>State</span>
-              <input type="text" name="state" autocomplete="address-level1" required />
+              <select name="state" autocomplete="address-level1" required>
+                <option value="">Choose…</option>
+                {STATES.map(([code, name]) => <option value={code}>{name}</option>)}
+              </select>
             </label>
             <label class="field">
               <span>ZIP</span>
@@ -56,19 +62,21 @@ import Layout from '../layouts/Layout.astro';
           </div>
         </fieldset>
 
-        <fieldset>
+                <fieldset>
           <legend>Shipping</legend>
+          <p class="free-hint" data-free-hint>
+            Free Ground Advantage shipping on orders of {freeThreshold} or more.
+          </p>
           <div class="choices">
-            <label class="choice">
-              <input type="radio" name="shipping" value="ground" data-cost="0" checked />
-              <span class="choice-label">USPS Ground Advantage</span>
-              <span class="choice-price">[$00]</span>
-            </label>
-            <label class="choice">
-              <input type="radio" name="shipping" value="priority" data-cost="0" />
-              <span class="choice-label">USPS Priority Mail</span>
-              <span class="choice-price">[$00]</span>
-            </label>
+            {Object.entries(SHIPPING_METHODS).map(([key, m], i) => (
+              <label class="choice">
+                <input type="radio" name="shipping" value={key} checked={i === 0} />
+                <span class="choice-label">{m.label}</span>
+                <span class="choice-price" data-ship-price={key}>
+                  ${(m.cents / 100).toFixed(2)}
+                </span>
+              </label>
+            ))}
           </div>
         </fieldset>
 
@@ -114,14 +122,14 @@ import Layout from '../layouts/Layout.astro';
         <strong>[ZELLE EMAIL OR PHONE]</strong> and put the order number in the memo.
         Your order ships once the payment arrives.
       </p>
-      <p class="staging-note">Staging: the order was saved, but no email was sent.</p>
-      <a href="/" class="btn">Back to the shop</a>
+      <p class="staging-note">A confirmation with these details has been sent to your email.</p>      <a href="/" class="btn">Back to the shop</a>
     </section>
   </div>
 </Layout>
 
 <script>
   import { read, write, type CartLine } from '../scripts/cart';
+  import { FREE_SHIPPING_CENTS, shippingCost, type ShippingMethod } from '../lib/shipping';
 
   const toCents = (price: string) =>
     Math.round((parseFloat(price.replace(/[^0-9.]/g, '')) || 0) * 100);
@@ -136,15 +144,18 @@ import Layout from '../layouts/Layout.astro';
   const totalEl = document.querySelector<HTMLElement>('[data-total]')!;
   const form = document.querySelector<HTMLFormElement>('[data-checkout-form]')!;
   const confirmation = document.querySelector<HTMLElement>('[data-confirmation]')!;
+  const freeHint = document.querySelector<HTMLElement>('[data-free-hint]')!;
+  const notice = document.querySelector<HTMLElement>('[data-checkout-notice]')!;
 
-  function shippingCents() {
+
+  function selectedMethod(): ShippingMethod {
     const chosen = form.querySelector<HTMLInputElement>('input[name="shipping"]:checked');
-    return toCents(chosen?.dataset.cost ?? '0');
+    return (chosen?.value ?? 'ground') as ShippingMethod;
   }
 
   function totals(lines: CartLine[]) {
     const sub = lines.reduce((sum, l) => sum + toCents(l.price) * l.qty, 0);
-    const ship = shippingCents();
+    const ship = shippingCost(selectedMethod(), sub);
     return { sub, ship, total: sub + ship };
   }
 
@@ -162,6 +173,7 @@ import Layout from '../layouts/Layout.astro';
     const lines = read();
     const line = lines[index];
     if (!line) return;
+    if (delta > 0 && line.stock !== undefined && line.qty >= line.stock) return;
     line.qty += delta;
     if (line.qty <= 0) lines.splice(index, 1);
     write(lines);
@@ -192,10 +204,12 @@ import Layout from '../layouts/Layout.astro';
         qty.className = 'qty';
         const count = document.createElement('span');
         count.textContent = String(line.qty);
+                const plus = makeButton('+', `Add one ${line.name}`, () => change(index, 1));
+        plus.disabled = line.stock !== undefined && line.qty >= line.stock;
         qty.append(
           makeButton('−', `Remove one ${line.name}`, () => change(index, -1)),
           count,
-          makeButton('+', `Add one ${line.name}`, () => change(index, 1)),
+          plus,
         );
 
         const price = document.createElement('div');
@@ -211,6 +225,15 @@ import Layout from '../layouts/Layout.astro';
     subtotalEl.textContent = money(t.sub);
     shippingEl.textContent = money(t.ship);
     totalEl.textContent = money(t.total);
+        form.querySelectorAll<HTMLElement>('[data-ship-price]').forEach((el) => {
+      const cost = shippingCost(el.dataset.shipPrice as ShippingMethod, t.sub);
+      el.textContent = cost === 0 ? 'Free' : money(cost);
+    });
+    const remaining = FREE_SHIPPING_CENTS - t.sub;
+    freeHint.textContent =
+      remaining > 0
+        ? `Add ${money(remaining)} more for free Ground Advantage shipping.`
+        : 'Your order qualifies for free Ground Advantage shipping.';
   }
 
   form.addEventListener('change', (event) => {
@@ -268,7 +291,57 @@ import Layout from '../layouts/Layout.astro';
     }
   });
 
+    async function refreshStock() {
+    const lines = read();
+    if (lines.length === 0) return;
+    try {
+      const ids = lines.map((l) => l.variantId).join(',');
+      const response = await fetch(`/api/stock?ids=${ids}`);
+      if (!response.ok) return;
+      const { stock, prices } = (await response.json()) as {
+        stock: Record<string, number>;
+        prices: Record<string, number>;
+      };
+
+      const changes: string[] = [];
+      const updated = lines.flatMap((line) => {
+        const available = stock[line.variantId] ?? 0;
+        const label = `${line.name}, ${line.variant}`;
+        if (prices[line.variantId] !== undefined) line.price = money(prices[line.variantId]);
+        line.stock = available;
+        if (available <= 0) {
+          changes.push(`${label} has sold out and was taken out of your order.`);
+          return [];
+        }
+        if (line.qty > available) {
+          changes.push(`${label}: only ${available} left, so your quantity is now ${available}.`);
+          line.qty = available;
+        }
+        return [line];
+      });
+
+      write(updated);
+      if (changes.length > 0) {
+        notice.replaceChildren(
+          ...changes.map((text) => {
+            const p = document.createElement('p');
+            p.textContent = text;
+            return p;
+          }),
+        );
+        notice.hidden = false;
+      }
+    } catch {
+      // Offline or the request failed: the server still checks stock when the order is placed.
+    }
+    renderSummary();
+  }
+
   renderSummary();
+  placeButton.disabled = true;
+  refreshStock().finally(() => {
+    placeButton.disabled = false;
+  });
 </script>
 
 <style>
@@ -496,5 +569,42 @@ import Layout from '../layouts/Layout.astro';
     background: #F6E3DA;
     color: var(--adobe);
     font-size: 16px;
+  }
+    .checkout-notice {
+    margin: 0 0 28px;
+    padding: 12px 16px;
+    border-left: 4px solid var(--dry-grass);
+    background: #F3E8CC;
+    font-size: 16px;
+  }
+  .checkout-notice :global(p) {
+    margin: 0;
+  }
+  .checkout-notice :global(p + p) {
+    margin-top: 6px;
+  }
+  .summary-lines :global(.qty-btn:disabled) {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+  .summary-lines :global(.qty-btn:disabled:hover) {
+    background: transparent;
+    color: var(--adobe);
+  }
+    .free-hint {
+    margin: -6px 0 12px;
+    font-size: 15px;
+    color: var(--juniper);
+  }
+  .field select {
+    min-height: 48px;
+    padding: 0 10px;
+    border: 1.5px solid var(--muted);
+    border-radius: 3px;
+    background: #FBF8F1;
+    color: var(--ink);
+    font: inherit;
+    font-weight: 400;
+    font-size: 17px;
   }
 </style>

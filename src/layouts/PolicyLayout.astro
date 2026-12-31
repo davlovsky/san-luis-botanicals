@@ -1,0 +1,48 @@
+---
+import Layout from './Layout.astro';
+
+const { frontmatter } = Astro.props;
+---
+<Layout title={`${frontmatter.title} · San Luis Botanicals`}>
+  <article class="prose">
+    <h1>{frontmatter.title}</h1>
+    {frontmatter.updated && <p class="updated">Last updated {frontmatter.updated}</p>}
+    <slot />
+  </article>
+</Layout>
+
+<style>
+  .prose {
+    max-width: 42em;
+    margin: 0 auto;
+    padding: 28px 24px 84px;
+    font-size: 18px;
+    line-height: 1.65;
+  }
+  .prose h1 {
+    margin: 14px 0 6px;
+    font-size: clamp(36px, 4.4vw, 52px);
+    letter-spacing: -0.02em;
+  }
+  .updated {
+    margin: 0 0 32px;
+    font-size: 15px;
+    color: var(--muted);
+  }
+  .prose :global(h2) {
+    margin: 36px 0 10px;
+    font-size: 26px;
+  }
+  .prose :global(h3) {
+    margin: 24px 0 8px;
+    font-size: 20px;
+  }
+  .prose :global(p),
+  .prose :global(ul),
+  .prose :global(ol) {
+    margin: 0 0 16px;
+  }
+  .prose :global(li + li) {
+    margin-top: 6px;
+  }
+</style>

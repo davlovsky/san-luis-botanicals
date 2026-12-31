@@ -5,9 +5,9 @@ export interface CartLine {
   variant: string;
   price: string;
   qty: number;
+  stock?: number; // last known stock for this weight
 }
 
-// New key: carts saved by the earlier version had no variant IDs, so they start fresh.
 const KEY = 'slb-cart-v2';
 
 export function read(): CartLine[] {
@@ -27,12 +27,22 @@ export function write(lines: CartLine[]) {
   render(lines);
 }
 
-export function add(item: Omit<CartLine, 'qty'>) {
+// Returns false when the cart already holds all the stock there is.
+export function add(item: Omit<CartLine, 'qty'>): boolean {
   const lines = read();
   const existing = lines.find((l) => l.variantId === item.variantId);
-  if (existing) existing.qty += 1;
-  else lines.push({ ...item, qty: 1 });
+  const limit = item.stock ?? Infinity;
+  if ((existing?.qty ?? 0) >= limit) return false;
+
+  if (existing) {
+    existing.qty += 1;
+    existing.stock = item.stock;
+    existing.price = item.price;
+  } else {
+    lines.push({ ...item, qty: 1 });
+  }
   write(lines);
+  return true;
 }
 
 export function render(lines: CartLine[] = read()) {
@@ -59,6 +69,22 @@ export function render(lines: CartLine[] = read()) {
   if (checkout) checkout.hidden = lines.length === 0;
 }
 
+const timers = new WeakMap<HTMLElement, number>();
+
+function flash(button: HTMLElement, text: string) {
+  const original = button.dataset.originalText ?? button.textContent ?? '';
+  button.dataset.originalText = original;
+  button.textContent = text;
+  clearTimeout(timers.get(button));
+  timers.set(
+    button,
+    window.setTimeout(() => {
+      button.textContent = original;
+      delete button.dataset.originalText;
+    }, 1400),
+  );
+}
+
 document.addEventListener('click', (event) => {
   const button = (event.target as HTMLElement).closest<HTMLElement>('[data-add]');
   if (!button || button.hasAttribute('disabled')) return;
@@ -73,19 +99,19 @@ document.addEventListener('click', (event) => {
   const variantId = Number(chosen?.value ?? button.dataset.variantId);
   if (!variantId) return;
 
-  add({
+  const stockText = chosen?.dataset.stock ?? button.dataset.stock;
+  const stock = stockText !== undefined && stockText !== '' ? Number(stockText) : undefined;
+
+  const added = add({
     variantId,
     slug: button.dataset.add ?? '',
     name: button.dataset.name ?? '',
     variant: chosen?.dataset.label ?? button.dataset.variant ?? '',
     price: chosen?.dataset.price ?? button.dataset.price ?? '',
+    stock,
   });
 
-  const original = button.textContent;
-  button.textContent = 'Added';
-  setTimeout(() => {
-    button.textContent = original;
-  }, 1200);
+  flash(button, added ? 'Added' : `All ${stock} in cart`);
 });
 
 // Keep several open tabs in step

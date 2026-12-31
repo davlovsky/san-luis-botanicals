@@ -1,0 +1,2 @@
+ALTER TABLE orders ADD COLUMN tracking_number TEXT NOT NULL DEFAULT '';
+ALTER TABLE orders ADD COLUMN shipped_at TEXT;

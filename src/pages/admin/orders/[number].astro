@@ -5,6 +5,7 @@ import { env } from 'cloudflare:workers';
 import AdminLayout from '../../../layouts/AdminLayout.astro';
 import { money } from '../../../lib/db';
 import { STATUSES, STATUS_LABELS, isStatus, statusLabel, formatDate } from '../../../lib/admin';
+import { sendShippedEmail } from '../../../lib/email';
 
 interface OrderRow {
   id: number;
@@ -23,6 +24,8 @@ interface OrderRow {
   shipping_cents: number;
   total_cents: number;
   created_at: string;
+  tracking_number: string;
+  shipped_at: string | null;
 }
 interface ItemRow {
   product_name: string;
@@ -39,39 +42,66 @@ let error = '';
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   const next = String(form.get('status') ?? '');
+  const tracking = String(form.get('tracking') ?? '')
+    .replace(/\s+/g, '')
+    .toUpperCase()
+    .slice(0, 40);
+
   const current = await db
-    .prepare('SELECT id, status FROM orders WHERE order_number = ?')
+    .prepare('SELECT id, status, email, ship_name, tracking_number FROM orders WHERE order_number = ?')
     .bind(number)
-    .first<{ id: number; status: string }>();
+    .first<{ id: number; status: string; email: string; ship_name: string; tracking_number: string }>();
 
-  if (current && isStatus(next) && next !== current.status) {
-    const statements = [
-      db.prepare('UPDATE orders SET status = ? WHERE id = ?').bind(next, current.id),
-    ];
+  if (current && isStatus(next)) {
+    if (next === 'shipped' && !tracking) {
+      error = 'Add the tracking number before marking the order shipped.';
+    } else {
+      const statements = [
+        db.prepare(`UPDATE orders
+            SET status = ?, tracking_number = ?,
+                shipped_at = CASE WHEN ? = 'shipped' THEN COALESCE(shipped_at, datetime('now')) ELSE shipped_at END
+            WHERE id = ?`)
+          .bind(next, tracking, next, current.id),
+      ];
 
-    // Cancelling puts the stock back; un-cancelling takes it out again.
-    const stockSql = (sign: '+' | '-') => `UPDATE variants
-      SET stock_qty = stock_qty ${sign} (
-        SELECT oi.qty FROM order_items oi
-        WHERE oi.order_id = ? AND oi.variant_id = variants.id)
-      WHERE id IN (SELECT variant_id FROM order_items WHERE order_id = ?)`;
+      // Cancelling puts the stock back; un-cancelling takes it out again.
+      if (next !== current.status) {
+        const stockSql = (sign: '+' | '-') => `UPDATE variants
+          SET stock_qty = stock_qty ${sign} (
+            SELECT oi.qty FROM order_items oi
+            WHERE oi.order_id = ? AND oi.variant_id = variants.id)
+          WHERE id IN (SELECT variant_id FROM order_items WHERE order_id = ?)`;
+        if (next === 'cancelled') {
+          statements.push(db.prepare(stockSql('+')).bind(current.id, current.id));
+        } else if (current.status === 'cancelled') {
+          statements.push(db.prepare(stockSql('-')).bind(current.id, current.id));
+        }
+      }
 
-    if (next === 'cancelled') {
-      statements.push(db.prepare(stockSql('+')).bind(current.id, current.id));
-    } else if (current.status === 'cancelled') {
-      statements.push(db.prepare(stockSql('-')).bind(current.id, current.id));
+      try {
+        await db.batch(statements);
+
+        // Email the customer when the order first ships, or when its tracking number is corrected.
+        const notify =
+          next === 'shipped' &&
+          (current.status !== 'shipped' || tracking !== current.tracking_number);
+        if (notify) {
+          const job = sendShippedEmail({
+            orderNumber: number,
+            email: current.email,
+            name: current.ship_name,
+            trackingNumber: tracking,
+          }).catch((err) => console.error('Shipped email failed:', err));
+          Astro.locals.cfContext?.waitUntil(job);
+        }
+
+        return Astro.redirect(`/admin/orders/${number}?saved=1${notify ? '&emailed=1' : ''}`, 303);
+      } catch (err) {
+        error = String(err).includes('CHECK constraint')
+          ? 'Not enough stock left to reopen this order.'
+          : 'The change could not be saved.';
+      }
     }
-
-    try {
-      await db.batch(statements);
-      return Astro.redirect(`/admin/orders/${number}?saved=1`, 303);
-    } catch (err) {
-      error = String(err).includes('CHECK constraint')
-        ? 'Not enough stock left to reopen this order.'
-        : 'The change could not be saved.';
-    }
-  } else if (current) {
-    return Astro.redirect(`/admin/orders/${number}`, 303);
   }
 }
 
@@ -95,21 +125,36 @@ const saved = Astro.url.searchParams.has('saved');
   <p><a href="/admin">← All orders</a></p>
   <h1>{order.order_number}</h1>
 
-  {saved && <p class="notice">Saved.</p>}
+    {saved && (
+    <p class="notice">
+      Saved.{Astro.url.searchParams.has('emailed') && ' The shipping email is on its way to the customer.'}
+    </p>
+  )}
   {error && <p class="notice error">{error}</p>}
 
-  <form method="post" class="status-form">
+    <form method="post" class="status-form">
     <label for="status">Status</label>
     <select id="status" name="status">
       {STATUSES.map((s) => (
         <option value={s} selected={s === order.status}>{STATUS_LABELS[s]}</option>
       ))}
     </select>
+    <label for="tracking">Tracking number</label>
+    <input
+      id="tracking"
+      type="text"
+      name="tracking"
+      value={order.tracking_number}
+      placeholder="USPS tracking number"
+      autocomplete="off"
+    />
     <button type="submit" class="btn">Save</button>
     <span class={`status status-${order.status}`}>{statusLabel(order.status)}</span>
   </form>
   <p class="muted">
-    Placed {formatDate(order.created_at)}. Cancelling an order puts its items back in stock.
+    Placed {formatDate(order.created_at)}.
+    {order.shipped_at && <> Shipped {formatDate(order.shipped_at)}.</>}
+    Marking an order Shipped emails the customer its tracking number. Cancelling puts its items back in stock.
   </p>
 
   <div class="order-grid">
@@ -201,5 +246,8 @@ const saved = Astro.url.searchParams.has('saved');
     padding-top: 8px;
     border-top: 2px solid var(--juniper);
     font-weight: 600;
+  }
+    .status-form input[name='tracking'] {
+    min-width: 260px;
   }
 </style>

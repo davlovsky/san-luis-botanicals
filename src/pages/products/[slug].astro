@@ -2,7 +2,7 @@
 export const prerender = false;
 
 import Layout from '../../layouts/Layout.astro';
-import { getProduct, money } from '../../lib/db';
+import { getProduct, money, LOW_STOCK } from '../../lib/db';
 
 const product = await getProduct(Astro.params.slug ?? '');
 if (!product) {
@@ -35,11 +35,18 @@ const firstAvailable = product.variants.findIndex((v) => v.stockQty > 0);
                 disabled={variant.stockQty <= 0}
                 data-label={variant.label}
                 data-price={money(variant.priceCents)}
+                data-stock={variant.stockQty}
               />
               <span class="weight-label">
                 {variant.label}{variant.stockQty <= 0 ? ' (sold out)' : ''}
               </span>
-              <span class="weight-price">{money(variant.priceCents)}</span>
+                            <span class="weight-label">
+                {variant.label}
+                {variant.stockQty <= 0 && <span class="weight-note">sold out</span>}
+                {variant.stockQty > 0 && variant.stockQty <= LOW_STOCK && (
+                  <span class="weight-note">only {variant.stockQty} left</span>
+                )}
+              </span>
             </label>
           ))}
         </div>
@@ -166,5 +173,10 @@ const firstAvailable = product.variants.findIndex((v) => v.stockQty > 0);
   }
   dd {
     margin: 0;
+  }
+    .weight-note {
+    margin-left: 8px;
+    font-size: 15px;
+    color: var(--adobe);
   }
 </style>

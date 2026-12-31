@@ -1,0 +1,102 @@
+---
+import LogoRidge from '../assets/logo-ridge.svg';
+---
+<dialog class="age-gate" data-age-gate aria-labelledby="age-gate-title">
+  <div class="age-gate-logo" aria-hidden="true">
+    <LogoRidge />
+  </div>
+
+  <div data-age-ask>
+    <h2 id="age-gate-title">Are you 18 or older?</h2>
+    <p>You must be at least 18 to browse and buy from San Luis Botanicals.</p>
+    <div class="age-gate-actions">
+      <button type="button" class="btn" data-age-yes>Yes, I’m 18 or older</button>
+      <button type="button" class="btn-outline" data-age-no>No</button>
+    </div>
+  </div>
+
+  <div data-age-denied hidden>
+    <h2>Sorry</h2>
+    <p>You need to be 18 or older to visit this shop.</p>
+  </div>
+</dialog>
+
+<script is:inline>
+  (function () {
+    var KEY = 'slb-age-ok';
+    var DAYS = 30;
+    var dialog = document.querySelector('[data-age-gate]');
+    if (!dialog) return;
+
+    var ok = false;
+    try {
+      ok = Number(localStorage.getItem(KEY)) > Date.now();
+    } catch (e) {}
+    if (ok) return;
+
+    // Escape can't dismiss it
+    dialog.addEventListener('cancel', function (e) {
+      e.preventDefault();
+    });
+
+    dialog.querySelector('[data-age-yes]').addEventListener('click', function () {
+      try {
+        localStorage.setItem(KEY, String(Date.now() + DAYS * 24 * 60 * 60 * 1000));
+      } catch (e) {}
+      dialog.close();
+    });
+
+    dialog.querySelector('[data-age-no]').addEventListener('click', function () {
+      dialog.querySelector('[data-age-ask]').hidden = true;
+      dialog.querySelector('[data-age-denied]').hidden = false;
+    });
+
+    dialog.showModal();
+  })();
+</script>
+
+<style>
+  .age-gate {
+    width: min(460px, calc(100% - 32px));
+    padding: 36px 32px 32px;
+    border: 0;
+    border-top: 6px solid var(--juniper);
+    border-radius: 3px;
+    background: var(--bone);
+    color: var(--ink);
+    text-align: center;
+  }
+  .age-gate::backdrop {
+    background: rgba(28, 43, 66, 0.94);
+  }
+  .age-gate-logo {
+    color: var(--juniper);
+    margin-bottom: 20px;
+  }
+  .age-gate-logo :global(svg) {
+    display: block;
+    width: 200px;
+    height: auto;
+    margin: 0 auto;
+  }
+  .age-gate h2 {
+    margin: 0 0 10px;
+    font-size: 30px;
+  }
+  .age-gate p {
+    margin: 0 0 24px;
+    font-size: 17px;
+    line-height: 1.5;
+  }
+  .age-gate-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+  }
+  .age-gate-actions .btn-outline {
+    min-height: 52px;
+    padding: 0 26px;
+    font-size: 18px;
+  }
+</style>

@@ -7,6 +7,7 @@ export default defineConfig({
     compatibilityFlags: ['nodejs_compat'],
     env: {
       DB: bindings.d1({ id: '726a51c5-d8ff-44ba-afdb-c868540a3e30' }),
+      RESEND_API_KEY: bindings.secret(),
     },
   },
 });
