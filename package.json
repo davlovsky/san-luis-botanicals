@@ -12,6 +12,8 @@
     "astro": "astro"
   },
   "dependencies": {
+    "@fontsource-variable/besley": "^6.0.1",
+    "@fontsource-variable/libre-franklin": "^6.0.2",
     "astro": "^7.5.5"
   }
 }

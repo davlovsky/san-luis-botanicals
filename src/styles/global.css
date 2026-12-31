@@ -1,0 +1,40 @@
+@import "@fontsource-variable/besley";
+@import "@fontsource-variable/besley/wght-italic.css";
+@import "@fontsource-variable/libre-franklin";
+
+:root {
+  --bone: #F2ECDD;       /* page background */
+  --ink: #24291F;        /* body text */
+  --juniper: #2F4237;    /* logo, headings, rules */
+  --sage: #8B967A;       /* quiet fills */
+  --dry-grass: #C9A353;  /* highlights */
+  --adobe: #8F3F23;      /* links and buttons */
+  --night: #1C2B42;      /* footer */
+
+  --font-display: "Besley Variable", Georgia, serif;
+  --font-body: "Libre Franklin Variable", "Helvetica Neue", Arial, sans-serif;
+
+  --page-width: 1160px;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bone);
+  color: var(--ink);
+  font-family: var(--font-body);
+  line-height: 1.55;
+}
+
+h1, h2, h3 {
+  font-family: var(--font-display);
+  color: var(--juniper);
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+a { color: var(--adobe); }
+a:hover { color: var(--juniper); }
+
+:focus-visible { outline: 3px solid var(--night); outline-offset: 2px; }
