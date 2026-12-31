@@ -1,4 +1,4 @@
-interface CartLine {
+export interface CartLine {
   slug: string;
   name: string;
   variant: string;
@@ -8,7 +8,7 @@ interface CartLine {
 
 const KEY = 'slb-cart';
 
-function read(): CartLine[] {
+export function read(): CartLine[] {
   try {
     return JSON.parse(localStorage.getItem(KEY) ?? '[]');
   } catch {
@@ -16,7 +16,7 @@ function read(): CartLine[] {
   }
 }
 
-function write(lines: CartLine[]) {
+export function write(lines: CartLine[]) {
   try {
     localStorage.setItem(KEY, JSON.stringify(lines));
   } catch {
@@ -25,7 +25,7 @@ function write(lines: CartLine[]) {
   render(lines);
 }
 
-function add(item: Omit<CartLine, 'qty'>) {
+export function add(item: Omit<CartLine, 'qty'>) {
   const lines = read();
   const existing = lines.find((l) => l.slug === item.slug && l.variant === item.variant);
   if (existing) existing.qty += 1;
@@ -33,7 +33,7 @@ function add(item: Omit<CartLine, 'qty'>) {
   write(lines);
 }
 
-function render(lines: CartLine[] = read()) {
+export function render(lines: CartLine[] = read()) {
   const count = lines.reduce((n, l) => n + l.qty, 0);
   document.querySelectorAll('[data-cart-count]').forEach((el) => {
     el.textContent = String(count);

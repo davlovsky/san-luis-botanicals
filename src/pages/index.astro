@@ -1,6 +1,10 @@
 ---
+export const prerender = false;
+
 import Layout from '../layouts/Layout.astro';
-import { catalog } from '../data/products';
+import { getCatalog, money } from '../lib/db';
+
+const catalog = await getCatalog();
 ---
 <Layout>
   <section class="hero">
@@ -30,24 +34,29 @@ import { catalog } from '../data/products';
         <section>
           <h3>{category.name}</h3>
           <ul>
-            {category.products.map((product) => (
-              <li>
-                <div class="item">
-                  <a class="item-name" href={`/products/${product.slug}`}>{product.name}</a>
-                  <div class="item-botanical">{product.botanical}</div>
-                </div>
-                <div class="item-price">{product.price}</div>
-                                <button
-                  type="button"
-                  class="btn-outline"
-                  data-add={product.slug}
-                  data-name={product.name}
-                  data-variant={product.variants?.[0]?.label ?? '[00 oz]'}
-                  data-price={product.variants?.[0]?.price ?? product.price}
-                  aria-label={`Add ${product.name}`}
-                >Add</button>
-              </li>
-            ))}
+                        {category.products.map((product) => {
+              const first = product.variants[0];
+              const available = !!first && first.stockQty > 0;
+              return (
+                <li>
+                  <div class="item">
+                    <a class="item-name" href={`/products/${product.slug}`}>{product.name}</a>
+                    <div class="item-botanical">{product.botanical}</div>
+                  </div>
+                  <div class="item-price">{first ? money(first.priceCents) : '—'}</div>
+                  <button
+                    type="button"
+                    class="btn-outline"
+                    data-add={product.slug}
+                    data-name={product.name}
+                    data-variant={first?.label ?? ''}
+                    data-price={first ? money(first.priceCents) : ''}
+                    aria-label={`Add ${product.name}`}
+                    disabled={!available}
+                  >{available ? 'Add' : 'Sold out'}</button>
+                </li>
+              );
+            })}
           </ul>
         </section>
       ))}

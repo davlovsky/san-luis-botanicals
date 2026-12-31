@@ -78,3 +78,13 @@ a:hover { color: var(--juniper); }
 .btn-outline:hover { background: var(--adobe); color: var(--bone); }
 
 [hidden] { display: none !important; }
+
+.btn-outline:disabled,
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.btn-outline:disabled:hover {
+  background: transparent;
+  color: var(--adobe);
+}

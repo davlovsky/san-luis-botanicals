@@ -1,23 +1,15 @@
 ---
-import Layout from '../../layouts/Layout.astro';
-import { catalog } from '../../data/products';
+export const prerender = false;
 
-export function getStaticPaths() {
-  return catalog.flatMap((category) =>
-    category.products.map((product) => ({
-      params: { slug: product.slug },
-      props: { product, part: category.part },
-    })),
-  );
+import Layout from '../../layouts/Layout.astro';
+import { getProduct, money } from '../../lib/db';
+
+const product = await getProduct(Astro.params.slug ?? '');
+if (!product) {
+  return new Response('Not found', { status: 404 });
 }
 
-const { product, part } = Astro.props;
-
-const variants = product.variants ?? [
-  { label: '[00 oz]', price: '$00' },
-  { label: '[00 oz]', price: '$00' },
-  { label: '[00 oz]', price: '$00' },
-];
+const firstAvailable = product.variants.findIndex((v) => v.stockQty > 0);
 ---
 <Layout title={`${product.name} · San Luis Botanicals`}>
   <div class="product">
@@ -28,23 +20,26 @@ const variants = product.variants ?? [
     <div class="details">
       <h1>{product.name}</h1>
       <p class="botanical">{product.botanical}</p>
-      <p class="description">{product.description ?? '[SHORT DESCRIPTION]'}</p>
+      <p class="description">{product.description || '[SHORT DESCRIPTION]'}</p>
 
       <fieldset>
         <legend>Weight</legend>
         <div class="weights">
-          {variants.map((variant, i) => (
+          {product.variants.map((variant, i) => (
             <label>
               <input
                 type="radio"
                 name="size"
-                value={i}
-                checked={i === 0}
+                value={variant.id}
+                checked={i === firstAvailable}
+                disabled={variant.stockQty <= 0}
                 data-label={variant.label}
-                data-price={variant.price}
+                data-price={money(variant.priceCents)}
               />
-              <span class="weight-label">{variant.label}</span>
-              <span class="weight-price">{variant.price}</span>
+              <span class="weight-label">
+                {variant.label}{variant.stockQty <= 0 ? ' (sold out)' : ''}
+              </span>
+              <span class="weight-price">{money(variant.priceCents)}</span>
             </label>
           ))}
         </div>
@@ -56,19 +51,19 @@ const variants = product.variants ?? [
         data-add={product.slug}
         data-name={product.name}
         data-variant-group="size"
+        disabled={firstAvailable === -1}
       >
         Add to order
       </button>
 
       <dl>
-        <div><dt>Part</dt><dd>{part}</dd></div>
-        <div><dt>Origin</dt><dd>{product.origin ?? '[ORIGIN]'}</dd></div>
-        <div><dt>Lot</dt><dd>{product.lot ?? '[000]'}</dd></div>
+        <div><dt>Part</dt><dd>{product.part}</dd></div>
+        <div><dt>Origin</dt><dd>{product.origin || '[ORIGIN]'}</dd></div>
+        <div><dt>Lot</dt><dd>{product.lot || '[000]'}</dd></div>
       </dl>
     </div>
   </div>
 </Layout>
-
 <style>
   .product {
     max-width: var(--page-width);
