@@ -1,0 +1,202 @@
+---
+import '../styles/global.css';
+
+interface Props {
+  title: string;
+}
+const { title } = Astro.props;
+const path = Astro.url.pathname;
+const onOrders = path === '/admin' || path.startsWith('/admin/orders');
+const onProducts = path.startsWith('/admin/products');
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>{title} · Admin · San Luis Botanicals</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  </head>
+  <body class="admin">
+    <header class="admin-header">
+      <div class="admin-inner admin-bar">
+        <span class="admin-brand">San Luis Botanicals · Admin</span>
+        <nav aria-label="Admin">
+          <a href="/admin" aria-current={onOrders ? 'page' : undefined}>Orders</a>
+          <a href="/admin/products" aria-current={onProducts ? 'page' : undefined}>Products</a>
+          <a href="/">View shop</a>
+        </nav>
+      </div>
+    </header>
+    <main class="admin-inner admin-main">
+      <slot />
+    </main>
+  </body>
+</html>
+
+<style is:global>
+  .admin-inner {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+  .admin-header {
+    background: var(--juniper);
+    color: var(--bone);
+  }
+  .admin-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 24px;
+    min-height: 60px;
+  }
+  .admin-brand {
+    font-family: var(--font-display);
+    font-size: 20px;
+    font-weight: 600;
+  }
+  .admin-header nav {
+    display: flex;
+    gap: 22px;
+  }
+  .admin-header nav a {
+    color: var(--bone);
+    text-decoration: none;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+  }
+  .admin-header nav a[aria-current='page'] {
+    border-bottom-color: var(--dry-grass);
+  }
+  .admin-main {
+    padding-top: 32px;
+    padding-bottom: 80px;
+  }
+  .admin h1 {
+    margin: 0 0 24px;
+    font-size: 36px;
+  }
+  .admin h2 {
+    margin: 32px 0 12px;
+    font-size: 24px;
+  }
+
+  .admin .muted {
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .admin .num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .admin .filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 20px;
+  }
+  .admin .filters a {
+    padding: 6px 12px;
+    border: 1.5px solid var(--rule);
+    border-radius: 3px;
+    color: var(--ink);
+    text-decoration: none;
+    font-size: 15px;
+  }
+  .admin .filters a[aria-current='page'] {
+    border-color: var(--juniper);
+    background: var(--juniper);
+    color: var(--bone);
+  }
+
+  .admin-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 16px;
+  }
+  .admin-table th {
+    text-align: left;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--muted);
+    padding: 8px 10px;
+    border-bottom: 2px solid var(--juniper);
+  }
+  .admin-table td {
+    padding: 10px;
+    border-bottom: 1px solid var(--rule);
+    vertical-align: top;
+  }
+  .admin-table th.num {
+    text-align: right;
+  }
+
+  .status {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 3px;
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .status-awaiting_payment { background: #F3E2B8; color: #5E4511; }
+  .status-paid { background: #D9E3D2; color: var(--juniper); }
+  .status-shipped { background: var(--juniper); color: var(--bone); }
+  .status-cancelled { background: #E9D9D2; color: var(--adobe); }
+
+  .notice {
+    padding: 10px 14px;
+    margin: 0 0 20px;
+    background: #D9E3D2;
+    border-left: 4px solid var(--juniper);
+  }
+  .notice.error {
+    background: #F6E3DA;
+    border-left-color: var(--adobe);
+    color: var(--adobe);
+  }
+
+  .admin select,
+  .admin input[type='text'],
+  .admin input[type='number'],
+  .admin textarea {
+    min-height: 42px;
+    padding: 0 10px;
+    border: 1.5px solid var(--muted);
+    border-radius: 3px;
+    background: #FBF8F1;
+    color: var(--ink);
+    font: inherit;
+  }
+  .admin textarea {
+    padding: 8px 10px;
+  }
+  .admin .btn {
+    min-height: 42px;
+    padding: 0 18px;
+    font-size: 16px;
+  }
+
+  @media (max-width: 760px) {
+    .admin-table thead {
+      display: none;
+    }
+    .admin-table tr {
+      display: block;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--rule);
+    }
+    .admin-table td {
+      display: block;
+      padding: 2px 0;
+      border: 0;
+      text-align: left;
+    }
+  }
+</style>

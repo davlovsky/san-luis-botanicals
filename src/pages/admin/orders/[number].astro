@@ -1,0 +1,205 @@
+---
+export const prerender = false;
+
+import { env } from 'cloudflare:workers';
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import { money } from '../../../lib/db';
+import { STATUSES, STATUS_LABELS, isStatus, statusLabel, formatDate } from '../../../lib/admin';
+
+interface OrderRow {
+  id: number;
+  order_number: string;
+  status: string;
+  email: string;
+  ship_name: string;
+  ship_address1: string;
+  ship_address2: string;
+  ship_city: string;
+  ship_state: string;
+  ship_zip: string;
+  shipping_method: string;
+  payment_method: string;
+  subtotal_cents: number;
+  shipping_cents: number;
+  total_cents: number;
+  created_at: string;
+}
+interface ItemRow {
+  product_name: string;
+  variant_label: string;
+  unit_price_cents: number;
+  qty: number;
+}
+
+const db = env.DB;
+const number = Astro.params.number ?? '';
+let error = '';
+
+// Saving a new status
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const next = String(form.get('status') ?? '');
+  const current = await db
+    .prepare('SELECT id, status FROM orders WHERE order_number = ?')
+    .bind(number)
+    .first<{ id: number; status: string }>();
+
+  if (current && isStatus(next) && next !== current.status) {
+    const statements = [
+      db.prepare('UPDATE orders SET status = ? WHERE id = ?').bind(next, current.id),
+    ];
+
+    // Cancelling puts the stock back; un-cancelling takes it out again.
+    const stockSql = (sign: '+' | '-') => `UPDATE variants
+      SET stock_qty = stock_qty ${sign} (
+        SELECT oi.qty FROM order_items oi
+        WHERE oi.order_id = ? AND oi.variant_id = variants.id)
+      WHERE id IN (SELECT variant_id FROM order_items WHERE order_id = ?)`;
+
+    if (next === 'cancelled') {
+      statements.push(db.prepare(stockSql('+')).bind(current.id, current.id));
+    } else if (current.status === 'cancelled') {
+      statements.push(db.prepare(stockSql('-')).bind(current.id, current.id));
+    }
+
+    try {
+      await db.batch(statements);
+      return Astro.redirect(`/admin/orders/${number}?saved=1`, 303);
+    } catch (err) {
+      error = String(err).includes('CHECK constraint')
+        ? 'Not enough stock left to reopen this order.'
+        : 'The change could not be saved.';
+    }
+  } else if (current) {
+    return Astro.redirect(`/admin/orders/${number}`, 303);
+  }
+}
+
+const order = await db
+  .prepare('SELECT * FROM orders WHERE order_number = ?')
+  .bind(number)
+  .first<OrderRow>();
+if (!order) {
+  return new Response('Order not found', { status: 404 });
+}
+
+const { results: items } = await db
+  .prepare(`SELECT product_name, variant_label, unit_price_cents, qty
+            FROM order_items WHERE order_id = ? ORDER BY id`)
+  .bind(order.id)
+  .all<ItemRow>();
+
+const saved = Astro.url.searchParams.has('saved');
+---
+<AdminLayout title={order.order_number}>
+  <p><a href="/admin">← All orders</a></p>
+  <h1>{order.order_number}</h1>
+
+  {saved && <p class="notice">Saved.</p>}
+  {error && <p class="notice error">{error}</p>}
+
+  <form method="post" class="status-form">
+    <label for="status">Status</label>
+    <select id="status" name="status">
+      {STATUSES.map((s) => (
+        <option value={s} selected={s === order.status}>{STATUS_LABELS[s]}</option>
+      ))}
+    </select>
+    <button type="submit" class="btn">Save</button>
+    <span class={`status status-${order.status}`}>{statusLabel(order.status)}</span>
+  </form>
+  <p class="muted">
+    Placed {formatDate(order.created_at)}. Cancelling an order puts its items back in stock.
+  </p>
+
+  <div class="order-grid">
+    <section>
+      <h2>Ship to</h2>
+      <address>
+        {order.ship_name}<br />
+        {order.ship_address1}<br />
+        {order.ship_address2 && <>{order.ship_address2}<br /></>}
+        {order.ship_city}, {order.ship_state} {order.ship_zip}
+      </address>
+      <p><a href={`mailto:${order.email}`}>{order.email}</a></p>
+    </section>
+    <section>
+      <h2>Shipping and payment</h2>
+      <p>
+        {order.shipping_method}<br />
+        Payment: {order.payment_method === 'zelle' ? 'Zelle' : order.payment_method}
+      </p>
+    </section>
+  </div>
+
+  <h2>Items</h2>
+  <table class="admin-table">
+    <thead>
+      <tr>
+        <th>Product</th>
+        <th>Weight</th>
+        <th class="num">Price</th>
+        <th class="num">Qty</th>
+        <th class="num">Line total</th>
+      </tr>
+    </thead>
+    <tbody>
+      {items.map((item) => (
+        <tr>
+          <td>{item.product_name}</td>
+          <td>{item.variant_label}</td>
+          <td class="num">{money(item.unit_price_cents)}</td>
+          <td class="num">{item.qty}</td>
+          <td class="num">{money(item.unit_price_cents * item.qty)}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+
+  <dl class="order-totals">
+    <div><dt>Subtotal</dt><dd>{money(order.subtotal_cents)}</dd></div>
+    <div><dt>Shipping</dt><dd>{money(order.shipping_cents)}</dd></div>
+    <div class="grand"><dt>Total</dt><dd>{money(order.total_cents)}</dd></div>
+  </dl>
+</AdminLayout>
+
+<style>
+  .status-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 12px;
+    margin-bottom: 6px;
+  }
+  .status-form label {
+    font-weight: 600;
+  }
+  .order-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 0 48px;
+  }
+  address {
+    font-style: normal;
+    line-height: 1.6;
+  }
+  .order-totals {
+    max-width: 320px;
+    margin: 20px 0 0 auto;
+  }
+  .order-totals div {
+    display: flex;
+    justify-content: space-between;
+    padding: 4px 0;
+  }
+  .order-totals dd {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .order-totals .grand {
+    margin-top: 6px;
+    padding-top: 8px;
+    border-top: 2px solid var(--juniper);
+    font-weight: 600;
+  }
+</style>

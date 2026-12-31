@@ -1,0 +1,74 @@
+---
+export const prerender = false;
+
+import { env } from 'cloudflare:workers';
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { money } from '../../lib/db';
+import { STATUSES, STATUS_LABELS, isStatus, statusLabel, formatDate } from '../../lib/admin';
+
+interface OrderRow {
+  order_number: string;
+  status: string;
+  email: string;
+  ship_name: string;
+  total_cents: number;
+  created_at: string;
+  items: number;
+}
+
+const filter = Astro.url.searchParams.get('status') ?? '';
+const active = isStatus(filter) ? filter : '';
+
+const sql = `SELECT o.order_number, o.status, o.email, o.ship_name, o.total_cents, o.created_at,
+    (SELECT COALESCE(SUM(oi.qty), 0) FROM order_items oi WHERE oi.order_id = o.id) AS items
+  FROM orders o
+  ${active ? 'WHERE o.status = ?' : ''}
+  ORDER BY o.id DESC
+  LIMIT 200`;
+const statement = env.DB.prepare(sql);
+const { results: orders } = await (active ? statement.bind(active) : statement).all<OrderRow>();
+---
+<AdminLayout title="Orders">
+  <h1>Orders</h1>
+
+  <nav class="filters" aria-label="Filter by status">
+    <a href="/admin" aria-current={!active ? 'page' : undefined}>All</a>
+    {STATUSES.map((s) => (
+      <a href={`/admin?status=${s}`} aria-current={active === s ? 'page' : undefined}>
+        {STATUS_LABELS[s]}
+      </a>
+    ))}
+  </nav>
+
+  {orders.length === 0 ? (
+    <p>No orders here yet.</p>
+  ) : (
+    <table class="admin-table">
+      <thead>
+        <tr>
+          <th>Order</th>
+          <th>Placed</th>
+          <th>Customer</th>
+          <th class="num">Items</th>
+          <th class="num">Total</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {orders.map((o) => (
+          <tr>
+            <td><a href={`/admin/orders/${o.order_number}`}>{o.order_number}</a></td>
+            <td>{formatDate(o.created_at)}</td>
+            <td>
+              {o.ship_name}
+              <div class="muted">{o.email}</div>
+            </td>
+            <td class="num">{o.items}</td>
+            <td class="num">{money(o.total_cents)}</td>
+            <td><span class={`status status-${o.status}`}>{statusLabel(o.status)}</span></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )}
+</AdminLayout>

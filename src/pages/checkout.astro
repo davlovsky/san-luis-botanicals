@@ -91,7 +91,7 @@ import Layout from '../layouts/Layout.astro';
             </label>
           </div>
         </fieldset>
-
+        <p class="checkout-error" data-checkout-error role="alert" hidden></p>
         <button type="submit" class="btn place-order">Place order</button>
       </form>
 
@@ -114,7 +114,7 @@ import Layout from '../layouts/Layout.astro';
         <strong>[ZELLE EMAIL OR PHONE]</strong> and put the order number in the memo.
         Your order ships once the payment arrives.
       </p>
-      <p class="staging-note">Staging: this order was not saved or sent anywhere.</p>
+      <p class="staging-note">Staging: the order was saved, but no email was sent.</p>
       <a href="/" class="btn">Back to the shop</a>
     </section>
   </div>
@@ -217,23 +217,55 @@ import Layout from '../layouts/Layout.astro';
     if ((event.target as HTMLInputElement).name === 'shipping') renderSummary();
   });
 
-  form.addEventListener('submit', (event) => {
+    const placeButton = form.querySelector<HTMLButtonElement>('.place-order')!;
+  const errorEl = document.querySelector<HTMLElement>('[data-checkout-error]')!;
+
+  form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const lines = read();
     if (lines.length === 0) return;
 
-    const t = totals(lines);
-    const orderNumber = 'SLB-' + Date.now().toString(36).toUpperCase().slice(-6);
+    const data = new FormData(form);
+    errorEl.hidden = true;
+    placeButton.disabled = true;
+    placeButton.textContent = 'Placing order…';
 
-    confirmation.querySelector('[data-order-number]')!.textContent = orderNumber;
-    confirmation.querySelector('[data-order-total]')!.textContent = money(t.total);
+    try {
+      const response = await fetch('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: data.get('email'),
+          name: data.get('name'),
+          address1: data.get('address1'),
+          address2: data.get('address2'),
+          city: data.get('city'),
+          state: data.get('state'),
+          zip: data.get('zip'),
+          shipping: data.get('shipping'),
+          payment: data.get('payment'),
+          items: lines.map((l) => ({ variantId: l.variantId, qty: l.qty })),
+        }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error ?? 'The order could not be placed.');
 
-    write([]);
-    heading.hidden = true;
-    body.hidden = true;
-    empty.hidden = true;
-    confirmation.hidden = false;
-    window.scrollTo({ top: 0 });
+      confirmation.querySelector('[data-order-number]')!.textContent = result.orderNumber;
+      confirmation.querySelector('[data-order-total]')!.textContent = money(result.totalCents);
+
+      write([]);
+      heading.hidden = true;
+      body.hidden = true;
+      empty.hidden = true;
+      confirmation.hidden = false;
+      window.scrollTo({ top: 0 });
+    } catch (error) {
+      errorEl.textContent = error instanceof Error ? error.message : 'The order could not be placed.';
+      errorEl.hidden = false;
+    } finally {
+      placeButton.disabled = false;
+      placeButton.textContent = 'Place order';
+    }
   });
 
   renderSummary();
@@ -456,5 +488,13 @@ import Layout from '../layouts/Layout.astro';
   .staging-note {
     color: var(--muted);
     font-size: 15px !important;
+  }
+    .checkout-error {
+    margin: 0 0 14px;
+    padding: 12px 14px;
+    border-left: 4px solid var(--adobe);
+    background: #F6E3DA;
+    color: var(--adobe);
+    font-size: 16px;
   }
 </style>

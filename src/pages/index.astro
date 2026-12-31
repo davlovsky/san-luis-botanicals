@@ -50,6 +50,7 @@ const catalog = await getCatalog();
                     data-add={product.slug}
                     data-name={product.name}
                     data-variant={first?.label ?? ''}
+                    data-variant-id={first?.id}
                     data-price={first ? money(first.priceCents) : ''}
                     aria-label={`Add ${product.name}`}
                     disabled={!available}
