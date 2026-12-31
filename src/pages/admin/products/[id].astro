@@ -1,0 +1,346 @@
+---
+export const prerender = false;
+
+import { env } from 'cloudflare:workers';
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import { slugify, parseCents, centsToInput } from '../../../lib/admin';
+
+interface CategoryRow { id: number; name: string; }
+interface ProductRow {
+  id: number; category_id: number; slug: string; name: string; botanical: string;
+  description: string; origin: string; lot: string; active: number; sort_order: number;
+}
+interface VariantRow {
+  id: number; label: string; price_cents: number; stock_qty: number; active: number; sort_order: number;
+}
+
+// What the form shows, as text, whether it came from the database or from a rejected save.
+interface FormValues {
+  name: string; slug: string; category_id: string; botanical: string; description: string;
+  origin: string; lot: string; sort_order: string; active: string;
+}
+interface FormVariant { id: string; label: string; price: string; stock: string; active: string; sort: string; }
+
+const db = env.DB;
+const isNew = Astro.params.id === 'new';
+const productId = isNew ? 0 : Number(Astro.params.id);
+if (!isNew && (!Number.isInteger(productId) || productId <= 0)) {
+  return new Response('Not found', { status: 404 });
+}
+
+const { results: categories } = await db
+  .prepare('SELECT id, name FROM categories ORDER BY sort_order, id')
+  .all<CategoryRow>();
+
+let values: FormValues = {
+  name: '', slug: '', category_id: String(categories[0]?.id ?? ''), botanical: '',
+  description: '', origin: '', lot: '', sort_order: '0', active: '1',
+};
+let rows: FormVariant[] = [];
+const errors: string[] = [];
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const field = (key: string, max = 4000) => String(form.get(key) ?? '').trim().slice(0, max);
+  const list = (key: string) => form.getAll(key).map((v) => String(v).trim());
+
+  values = {
+    name: field('name', 200),
+    slug: field('slug', 100),
+    category_id: field('category_id', 10),
+    botanical: field('botanical', 200),
+    description: field('description'),
+    origin: field('origin', 200),
+    lot: field('lot', 100),
+    sort_order: field('sort_order', 10),
+    active: form.get('active') === '1' ? '1' : '0',
+  };
+
+  // The weights table arrives as parallel lists, one entry per row.
+  const ids = list('variant_id');
+  const labels = list('variant_label');
+  const prices = list('variant_price');
+  const stocks = list('variant_stock');
+  const actives = list('variant_active');
+  const sorts = list('variant_sort');
+  rows = labels
+    .map((label, i) => ({
+      id: ids[i] ?? '',
+      label: label.slice(0, 60),
+      price: prices[i] ?? '',
+      stock: stocks[i] ?? '',
+      active: actives[i] === '0' ? '0' : '1',
+      sort: sorts[i] ?? '',
+    }))
+    .filter((r) => r.id || r.label || r.price || r.stock); // skip untouched empty rows
+
+  const slug = slugify(values.slug || values.name);
+  const categoryId = Number(values.category_id);
+  if (!values.name) errors.push('Name is required.');
+  if (!slug) errors.push('The web address needs at least one letter or number.');
+  if (!categories.some((c) => c.id === categoryId)) errors.push('Choose a category.');
+
+  const variants = rows.map((r, i) => {
+    const priceCents = parseCents(r.price);
+    const stock = Number(r.stock);
+    const rowName = r.label || `Row ${i + 1}`;
+    if (!r.label) errors.push(`${rowName}: the weight needs a label, like 4 oz.`);
+    if (priceCents === null) errors.push(`${rowName}: the price must be a number, like 12.50.`);
+        if (r.stock === '') {
+      errors.push(`${rowName}: the stock box is empty. Enter how many you have, or 0.`);
+    } else if (!Number.isInteger(stock) || stock < 0) {
+      errors.push(`${rowName}: stock must be a whole number, 0 or more.`);
+    }
+    return {
+      id: r.id ? Number(r.id) : null,
+      label: r.label,
+      priceCents: priceCents ?? 0,
+      stock,
+      active: r.active === '0' ? 0 : 1,
+      sort: Number(r.sort) || i + 1,
+    };
+  });
+
+  if (errors.length === 0) {
+    const productValues = [
+      categoryId, slug, values.name, values.botanical, values.description,
+      values.origin, values.lot, values.active === '1' ? 1 : 0, Number(values.sort_order) || 0,
+    ];
+    const statements = [
+      isNew
+        ? db.prepare(`INSERT INTO products
+            (category_id, slug, name, botanical, description, origin, lot, active, sort_order)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(...productValues)
+        : db.prepare(`UPDATE products SET category_id = ?, slug = ?, name = ?, botanical = ?,
+            description = ?, origin = ?, lot = ?, active = ?, sort_order = ?
+            WHERE id = ?`).bind(...productValues, productId),
+      ...variants.map((v) =>
+        v.id
+          ? db.prepare(`UPDATE variants SET label = ?, price_cents = ?, stock_qty = ?,
+              active = ?, sort_order = ? WHERE id = ? AND product_id = ?`)
+              .bind(v.label, v.priceCents, v.stock, v.active, v.sort, v.id, productId)
+          : db.prepare(`INSERT INTO variants
+              (product_id, label, price_cents, stock_qty, active, sort_order)
+              VALUES ((SELECT id FROM products WHERE slug = ?), ?, ?, ?, ?, ?)`)
+              .bind(slug, v.label, v.priceCents, v.stock, v.active, v.sort),
+      ),
+    ];
+
+    try {
+      await db.batch(statements);
+      const saved = await db
+        .prepare('SELECT id FROM products WHERE slug = ?')
+        .bind(slug)
+        .first<{ id: number }>();
+      return Astro.redirect(`/admin/products/${saved?.id}?saved=1`, 303);
+    } catch (err) {
+      if (String(err).includes('UNIQUE')) {
+        errors.push(`Another product already uses the web address “${slug}”. Choose a different one.`);
+      } else {
+        console.error(err);
+        errors.push('The product could not be saved.');
+      }
+    }
+  }
+} else if (!isNew) {
+  const product = await db
+    .prepare('SELECT * FROM products WHERE id = ?')
+    .bind(productId)
+    .first<ProductRow>();
+  if (!product) {
+    return new Response('Not found', { status: 404 });
+  }
+  const { results: variants } = await db
+    .prepare(`SELECT id, label, price_cents, stock_qty, active, sort_order
+              FROM variants WHERE product_id = ? ORDER BY sort_order, id`)
+    .bind(productId)
+    .all<VariantRow>();
+
+  values = {
+    name: product.name,
+    slug: product.slug,
+    category_id: String(product.category_id),
+    botanical: product.botanical,
+    description: product.description,
+    origin: product.origin,
+    lot: product.lot,
+    sort_order: String(product.sort_order),
+    active: String(product.active),
+  };
+  rows = variants.map((v) => ({
+    id: String(v.id),
+    label: v.label,
+    price: centsToInput(v.price_cents),
+    stock: String(v.stock_qty),
+    active: String(v.active),
+    sort: String(v.sort_order),
+  }));
+}
+
+// Two empty rows at the bottom for adding weights
+const blankRows: FormVariant[] = [0, 1].map(() => ({
+  id: '', label: '', price: '', stock: '', active: '1', sort: '',
+}));
+const allRows = [...rows, ...blankRows];
+const saved = Astro.url.searchParams.has('saved');
+const title = isNew ? 'New product' : values.name || 'Product';
+---
+<AdminLayout title={title}>
+  <p><a href="/admin/products">← All products</a></p>
+  <h1>{title}</h1>
+
+  {saved && <p class="notice">Saved.</p>}
+  {errors.length > 0 && (
+    <div class="notice error">
+      <p>Nothing was saved:</p>
+      <ul>{errors.map((e) => <li>{e}</li>)}</ul>
+    </div>
+  )}
+
+  <form method="post" class="product-form">
+    <div class="fields">
+      <label class="field wide">
+        Name
+        <input type="text" name="name" value={values.name} required />
+      </label>
+      <label class="field">
+        Latin name
+        <input type="text" name="botanical" value={values.botanical} />
+      </label>
+      <label class="field">
+        Category
+        <select name="category_id">
+          {categories.map((c) => (
+            <option value={c.id} selected={String(c.id) === values.category_id}>{c.name}</option>
+          ))}
+        </select>
+      </label>
+      <label class="field">
+        Web address
+        <input type="text" name="slug" value={values.slug} placeholder="Made from the name if left empty" />
+        <span class="hint">/products/{values.slug || '…'}</span>
+      </label>
+      <label class="field wide">
+        Description
+        <textarea name="description" rows="5">{values.description}</textarea>
+      </label>
+      <label class="field">
+        Origin
+        <input type="text" name="origin" value={values.origin} />
+      </label>
+      <label class="field">
+        Lot
+        <input type="text" name="lot" value={values.lot} />
+      </label>
+      <label class="field">
+        Order within its category
+        <input type="number" name="sort_order" value={values.sort_order} step="1" />
+      </label>
+      <label class="field">
+        Shown in the shop
+        <select name="active">
+          <option value="1" selected={values.active === '1'}>Yes</option>
+          <option value="0" selected={values.active !== '1'}>No, hidden</option>
+        </select>
+      </label>
+    </div>
+
+    <h2>Weights</h2>
+    <p class="muted">
+      Prices in dollars, like 12.50. Fill in an empty row to add a weight. To stop selling a
+      weight, set it to Hidden.
+    </p>
+    <table class="admin-table variants">
+      <thead>
+        <tr>
+          <th>Weight</th>
+          <th>Price ($)</th>
+          <th>Stock</th>
+          <th>Shown</th>
+          <th>Order</th>
+        </tr>
+      </thead>
+      <tbody>
+        {allRows.map((r) => (
+          <tr>
+            <td>
+              <input type="hidden" name="variant_id" value={r.id} />
+              <input type="text" name="variant_label" value={r.label}
+                placeholder={r.id ? '' : 'New weight'} aria-label="Weight" />
+            </td>
+            <td>
+                <input type="text" name="variant_price" value={r.price}
+                inputmode="decimal" placeholder="Price, e.g. 12.50" aria-label="Price in dollars" />
+            </td>
+            <td>
+                            <input type="number" name="variant_stock" value={r.stock}
+                min="0" step="1" placeholder="Stock" aria-label="Stock" />
+            </td>
+            <td>
+              <select name="variant_active" aria-label="Shown">
+                <option value="1" selected={r.active !== '0'}>Yes</option>
+                <option value="0" selected={r.active === '0'}>Hidden</option>
+              </select>
+            </td>
+            <td>
+              <input type="number" name="variant_sort" value={r.sort} step="1"
+                placeholder="Order" aria-label="Order" />            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+
+    <div class="actions">
+      <button type="submit" class="btn">{isNew ? 'Create product' : 'Save changes'}</button>
+      {!isNew && values.slug && <a href={`/products/${values.slug}`}>View in shop</a>}
+    </div>
+  </form>
+</AdminLayout>
+
+<style>
+  .fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 16px 24px;
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .field input,
+  .field select,
+  .field textarea {
+    font-weight: 400;
+  }
+  .field.wide {
+    grid-column: 1 / -1;
+  }
+  .hint {
+    font-weight: 400;
+    font-size: 14px;
+    color: var(--muted);
+  }
+  .variants input,
+  .variants select {
+    width: 100%;
+  }
+  .variants input[name='variant_sort'] {
+    max-width: 80px;
+  }
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    margin-top: 24px;
+  }
+  .notice p {
+    margin: 0;
+  }
+  .notice ul {
+    margin: 6px 0 0;
+    padding-left: 20px;
+  }
+</style>

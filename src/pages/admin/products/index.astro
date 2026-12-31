@@ -1,0 +1,96 @@
+---
+export const prerender = false;
+
+import { env } from 'cloudflare:workers';
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import { money } from '../../../lib/db';
+
+interface ProductRow {
+  id: number;
+  name: string;
+  botanical: string;
+  slug: string;
+  active: number;
+  category: string;
+}
+interface VariantRow {
+  product_id: number;
+  label: string;
+  price_cents: number;
+  stock_qty: number;
+  active: number;
+}
+
+const db = env.DB;
+const [productResult, variantResult] = await db.batch([
+  db.prepare(`SELECT p.id, p.name, p.botanical, p.slug, p.active, c.name AS category
+              FROM products p JOIN categories c ON c.id = p.category_id
+              ORDER BY c.sort_order, c.id, p.sort_order, p.id`),
+  db.prepare(`SELECT product_id, label, price_cents, stock_qty, active
+              FROM variants ORDER BY sort_order, id`),
+]);
+const products = productResult.results as unknown as ProductRow[];
+const variants = variantResult.results as unknown as VariantRow[];
+---
+<AdminLayout title="Products">
+  <div class="heading-row">
+    <h1>Products</h1>
+    <a class="btn" href="/admin/products/new">Add product</a>
+  </div>
+
+  <table class="admin-table">
+    <thead>
+      <tr>
+        <th>Product</th>
+        <th>Category</th>
+        <th>Weights: price, stock</th>
+        <th>Shown</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {products.map((p) => (
+        <tr class={p.active ? '' : 'is-hidden'}>
+          <td>
+            <a href={`/admin/products/${p.id}`}>{p.name}</a>
+            <div class="muted"><em>{p.botanical}</em></div>
+          </td>
+          <td>{p.category}</td>
+          <td>
+            {variants
+              .filter((v) => v.product_id === p.id)
+              .map((v) => (
+                <div class={v.active ? '' : 'muted'}>
+                  {v.label}: {money(v.price_cents)},{' '}
+                  <span class={v.stock_qty === 0 ? 'out' : ''}>{v.stock_qty} in stock</span>
+                  {v.active ? '' : ' (hidden)'}
+                </div>
+              ))}
+          </td>
+          <td>{p.active ? 'Yes' : 'Hidden'}</td>
+          <td>{p.active ? <a href={`/products/${p.slug}`}>View</a> : ''}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+</AdminLayout>
+
+<style>
+  .heading-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+  .heading-row h1 {
+    margin: 0;
+  }
+  .is-hidden td {
+    opacity: 0.6;
+  }
+  .out {
+    color: var(--adobe);
+    font-weight: 600;
+  }
+</style>
