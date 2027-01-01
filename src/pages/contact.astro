@@ -1,0 +1,169 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { TURNSTILE_SITE_KEY } from '../lib/site-keys';
+---
+<Layout title="Contact · San Luis Botanicals">
+  <div class="contact">
+    <h1>Contact</h1>
+
+    <div data-contact-body>
+      <p class="intro">
+        Questions about an order, a product or anything else. You’ll get a reply by email.
+      </p>
+
+      <form class="form" data-contact-form>
+        <label class="field">
+          <span>Name</span>
+          <input type="text" name="name" autocomplete="name" maxlength="100" required />
+        </label>
+        <label class="field">
+          <span>Email</span>
+          <input type="email" name="email" autocomplete="email" maxlength="254" required />
+        </label>
+        <label class="field">
+          <span>Order number <span class="optional">(optional)</span></span>
+          <input type="text" name="orderNumber" placeholder="SLB-…" maxlength="20" />
+        </label>
+        <label class="field">
+          <span>Message</span>
+          <textarea name="message" rows="7" maxlength="5000" required></textarea>
+        </label>
+
+        <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+        <div class="cf-turnstile" data-sitekey={TURNSTILE_SITE_KEY}></div>
+
+        <p class="form-error" data-contact-error role="alert" hidden></p>
+        <button type="submit" class="btn">Send message</button>
+      </form>
+    </div>
+
+    <section class="sent" data-contact-sent hidden>
+      <h2>Thank you. Your message is on its way.</h2>
+      <p>The reply will come to the email address you gave.</p>
+      <a href="/" class="btn">Back to the shop</a>
+    </section>
+  </div>
+</Layout>
+
+<script>
+  const form = document.querySelector<HTMLFormElement>('[data-contact-form]')!;
+  const bodyEl = document.querySelector<HTMLElement>('[data-contact-body]')!;
+  const sent = document.querySelector<HTMLElement>('[data-contact-sent]')!;
+  const errorEl = document.querySelector<HTMLElement>('[data-contact-error]')!;
+  const button = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const data = new FormData(form);
+    const token = String(data.get('cf-turnstile-response') ?? '');
+    if (!token) {
+      errorEl.textContent = 'The page is still getting ready. Please try again in a few seconds.';
+      errorEl.hidden = false;
+      return;
+    }
+
+    errorEl.hidden = true;
+    button.disabled = true;
+    button.textContent = 'Sending…';
+
+    try {
+      const response = await fetch('/api/contact', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: data.get('name'),
+          email: data.get('email'),
+          orderNumber: data.get('orderNumber'),
+          message: data.get('message'),
+          turnstile: token,
+        }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error ?? 'The message could not be sent.');
+
+      bodyEl.hidden = true;
+      sent.hidden = false;
+      window.scrollTo({ top: 0 });
+    } catch (error) {
+      errorEl.textContent = error instanceof Error ? error.message : 'The message could not be sent.';
+      errorEl.hidden = false;
+      (window as any).turnstile?.reset();
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Send message';
+    }
+  });
+</script>
+
+<style>
+  .contact {
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 28px 24px 84px;
+  }
+  h1 {
+    margin: 14px 0 20px;
+    font-size: clamp(38px, 4.6vw, 56px);
+    letter-spacing: -0.02em;
+  }
+  .intro {
+    margin: 0 0 32px;
+    font-size: 18px;
+    line-height: 1.55;
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 16px;
+    font-size: 16px;
+    font-weight: 500;
+  }
+  .optional {
+    font-weight: 400;
+    color: var(--muted);
+  }
+  .field input,
+  .field textarea {
+    padding: 0 12px;
+    border: 1.5px solid var(--muted);
+    border-radius: 3px;
+    background: #FBF8F1;
+    color: var(--ink);
+    font: inherit;
+    font-weight: 400;
+    font-size: 17px;
+  }
+  .field input {
+    min-height: 48px;
+  }
+  .field textarea {
+    padding: 10px 12px;
+    line-height: 1.5;
+    resize: vertical;
+  }
+  .field input:focus,
+  .field textarea:focus {
+    border-color: var(--juniper);
+  }
+  .form-error {
+    margin: 0 0 14px;
+    padding: 12px 14px;
+    border-left: 4px solid var(--adobe);
+    background: #F6E3DA;
+    color: var(--adobe);
+    font-size: 16px;
+  }
+  .form .btn {
+    width: 100%;
+  }
+  .sent h2 {
+    margin: 0 0 16px;
+    font-size: clamp(28px, 3.6vw, 38px);
+  }
+  .sent p {
+    margin: 0 0 28px;
+    font-size: 18px;
+    line-height: 1.6;
+  }
+</style>

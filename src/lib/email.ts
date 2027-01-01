@@ -219,3 +219,34 @@ export async function sendShippedEmail(o: {
     replyTo: OWNER_EMAIL,
   });
 }
+
+export async function sendContactEmail(m: {
+  name: string;
+  email: string;
+  orderNumber: string;
+  message: string;
+}) {
+  const html = wrap(`
+    <h1 style="font-family:Georgia,serif;font-size:22px;color:#2F4237;margin:0 0 12px">Message from the contact form</h1>
+    <p style="margin:0 0 6px"><strong>From:</strong> ${esc(m.name)} (${esc(m.email)})</p>
+    ${m.orderNumber ? `<p style="margin:0 0 6px"><strong>Order:</strong> ${esc(m.orderNumber)}</p>` : ''}
+    <p style="margin:16px 0;padding:12px 14px;background:#F3E8CC;border-left:4px solid #C9A353;white-space:pre-wrap">${esc(m.message)}</p>
+    <p style="margin:0;font-size:14px;color:#55604C">Reply to this email to answer ${esc(m.name)} directly.</p>
+  `);
+
+  const text = [
+    'Message from the contact form',
+    `From: ${m.name} (${m.email})`,
+    m.orderNumber ? `Order: ${m.orderNumber}` : '',
+    '',
+    m.message,
+  ].join('\n');
+
+  await send({
+    to: OWNER_EMAIL,
+    subject: `Contact form: ${m.name}${m.orderNumber ? ` (${m.orderNumber})` : ''}`,
+    html,
+    text,
+    replyTo: m.email,
+  });
+}

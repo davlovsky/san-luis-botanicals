@@ -14,7 +14,6 @@ const {
   description = 'Dried roots, barks, vines, resins, flowers and teas, inspected and packed by hand in the San Luis Valley of southern Colorado.',
 } = Astro.props;
 
-const contactEmail = '[EMAIL]';
 ---
 <!doctype html>
 <html lang="en">
@@ -33,7 +32,7 @@ const contactEmail = '[EMAIL]';
         <LogoRidge />
       </a>
       <nav aria-label="Main" class="site-nav">
-        <a href="/#stock">Shop</a>
+        <a href="/shop">Shop</a>
         <a href="/#order">Order (<span data-cart-count>0</span>)</a>
       </nav>
     </header>
@@ -47,8 +46,8 @@ const contactEmail = '[EMAIL]';
         <LogoSeal />
         <div class="footer-text">
           <p>
-            San Luis Valley, southern Colorado.<br />
-            Write to <a href={`mailto:${contactEmail}`}>{contactEmail}</a>
+            San Luis Valley, Colorado.<br />
+            <a href="/contact">Send us a message</a>
           </p>
           <nav aria-label="Shop information" class="footer-links">
             <a href="/shipping">Shipping</a>
@@ -56,6 +55,7 @@ const contactEmail = '[EMAIL]';
             <a href="/faq">Questions</a>
             <a href="/privacy">Privacy</a>
             <a href="/terms">Terms</a>
+            <a href="/contact">Contact</a>
           </nav>
         </div>
       </div>

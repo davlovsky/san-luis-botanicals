@@ -1,6 +1,7 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import { SHIPPING_METHODS, STATES, FREE_SHIPPING_CENTS } from '../lib/shipping';
+import { TURNSTILE_SITE_KEY } from '../lib/site-keys';
 
 const freeThreshold = `$${(FREE_SHIPPING_CENTS / 100).toFixed(0)}`;
 ---
@@ -9,7 +10,7 @@ const freeThreshold = `$${(FREE_SHIPPING_CENTS / 100).toFixed(0)}`;
     <h1 data-checkout-heading>Check out</h1>
     <div class="checkout-notice" data-checkout-notice role="status" hidden></div>
     <p class="empty" data-checkout-empty hidden>
-      Your order is empty. <a href="/#stock">Back to the stock</a>.
+      Your order is empty. <a href="/shop">Back to the stock</a>.
     </p>
 
     <div class="grid" data-checkout-body>
@@ -99,6 +100,8 @@ const freeThreshold = `$${(FREE_SHIPPING_CENTS / 100).toFixed(0)}`;
             </label>
           </div>
         </fieldset>
+        <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+        <div class="cf-turnstile" data-sitekey={TURNSTILE_SITE_KEY}></div>
         <p class="checkout-error" data-checkout-error role="alert" hidden></p>
         <button type="submit" class="btn place-order">Place order</button>
       </form>
@@ -249,6 +252,12 @@ const freeThreshold = `$${(FREE_SHIPPING_CENTS / 100).toFixed(0)}`;
     if (lines.length === 0) return;
 
     const data = new FormData(form);
+    const token = String(data.get('cf-turnstile-response') ?? '');
+    if (!token) {
+      errorEl.textContent = 'The page is still getting ready. Please try again in a few seconds.';
+      errorEl.hidden = false;
+      return;
+    }
     errorEl.hidden = true;
     placeButton.disabled = true;
     placeButton.textContent = 'Placing order…';
@@ -268,6 +277,7 @@ const freeThreshold = `$${(FREE_SHIPPING_CENTS / 100).toFixed(0)}`;
           shipping: data.get('shipping'),
           payment: data.get('payment'),
           items: lines.map((l) => ({ variantId: l.variantId, qty: l.qty })),
+          turnstile: token,
         }),
       });
       const result = await response.json().catch(() => ({}));
@@ -285,6 +295,7 @@ const freeThreshold = `$${(FREE_SHIPPING_CENTS / 100).toFixed(0)}`;
     } catch (error) {
       errorEl.textContent = error instanceof Error ? error.message : 'The order could not be placed.';
       errorEl.hidden = false;
+      (window as any).turnstile?.reset();
     } finally {
       placeButton.disabled = false;
       placeButton.textContent = 'Place order';

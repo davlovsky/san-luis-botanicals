@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
 import { sendOrderEmails } from '../../lib/email';
+import { verifyTurnstile } from '../../lib/turnstile';
 import { SHIPPING_METHODS, isShippingMethod, shippingCost, isShippableState } from '../../lib/shipping';
 
 export const prerender = false;
@@ -77,6 +78,19 @@ export const POST: APIRoute = async ({ request, locals }) => {
       return json({ error: 'Something in the order is not valid.' }, 400);
     }
     qtyById.set(id, (qtyById.get(id) ?? 0) + qty);
+  }
+
+    // Confirm with Cloudflare that a real browser sent this order. This runs after the cheap
+  // checks above, so a malformed request never uses up a pass.
+  const human = await verifyTurnstile(
+    clean(body.turnstile, 2048),
+    request.headers.get('CF-Connecting-IP'),
+  );
+  if (!human) {
+    return json(
+      { error: 'We couldn’t confirm this order came from your browser. Please reload the page and try again.' },
+      403,
+    );
   }
 
   const db = env.DB;

@@ -49,3 +49,6 @@ export function parseCents(value: string): number | null {
 
 // 1250 -> "12.50"
 export const centsToInput = (cents: number) => (cents / 100).toFixed(2);
+
+export const MAX_PHOTOS = 6;
+export const MAX_FEATURED = 3;
